@@ -77,7 +77,7 @@ fun ProgressScreen(vm: AppViewModel, nav: NavHostController) {
             }
             Panel(Modifier.weight(1f)) {
                 Stat("VO₂max", "%.0f".format(vo2), "ml/kg/min", C.cadence, big = true)
-                Text("${Metrics.vo2Rating(vo2, p.age, p.sex == "F")} for age ${p.age} · fitness age ${Metrics.fitnessAge(vo2, p.sex == "F")}", color = C.muted)
+                Text("${Metrics.vo2Rating(vo2, p.age, p.sex == "F")} for age ${p.age} · fitness age ≈${Metrics.fitnessAge(vo2, p.sex == "F")}", color = C.muted)
             }
             Panel(Modifier.weight(1f)) {
                 Stat("Fitness", "${now?.fitness?.toInt() ?: 0}", "CTL", C.level, big = true)

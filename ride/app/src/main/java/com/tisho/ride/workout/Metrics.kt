@@ -5,6 +5,11 @@ import com.tisho.ride.data.Ride
 import java.util.Calendar
 import kotlin.math.exp
 import kotlin.math.pow
+import kotlin.math.roundToInt
+
+/** Ramp test validity: the ramp portion must last at least this long to measure the rider's limit. */
+const val MIN_RAMP_SEC = 360
+const val RAMP_WARMUP_SEC = 300
 
 object Metrics {
     /** Best average power over [window] seconds of a 1 Hz series. */
@@ -66,9 +71,23 @@ object Metrics {
     fun vo2max(peakAerobicWatts: Double, weightKg: Double): Double =
         if (weightKg <= 0) 0.0 else 10.8 * peakAerobicWatts / weightKg + 7
 
-    /** Average VO₂max for age and sex (ACSM/Cooper 50th percentiles, linearised). */
+    /**
+     * Median VO₂max on a cycle ergometer by age (FRIEND registry, Kaminsky et al. 2017, Mayo Clin Proc).
+     * Bike VO₂max runs ~10–15% below treadmill values, so riders must be compared with cycling norms.
+     * 20–29 and 70–79 medians are from the paper; middle decades for women are interpolated.
+     */
+    private val cycleNormMen = listOf(25.0 to 41.9, 35.0 to 35.2, 45.0 to 30.1, 55.0 to 26.7, 65.0 to 23.0, 75.0 to 19.5)
+    private val cycleNormWomen = listOf(25.0 to 31.0, 35.0 to 26.4, 45.0 to 22.9, 55.0 to 19.9, 65.0 to 17.2, 75.0 to 14.8)
+
     fun averageVo2(age: Int, female: Boolean): Double =
-        if (female) 43.25 - 0.25 * age else 51.5 - 0.3 * age
+        interpolate(if (female) cycleNormWomen else cycleNormMen, age.toDouble()).coerceAtLeast(10.0)
+
+    private fun interpolate(pts: List<Pair<Double, Double>>, x: Double): Double {
+        // Segment containing x; beyond either end, extrapolate from that end's segment.
+        val i = when (val idx = pts.indexOfFirst { it.first >= x }) { -1 -> pts.lastIndex; 0 -> 1; else -> idx }
+        val (x0, y0) = pts[i - 1]; val (x1, y1) = pts[i]
+        return y0 + (y1 - y0) * (x - x0) / (x1 - x0)
+    }
 
     /** Rating relative to the average for the rider's age and sex. */
     fun vo2Rating(vo2: Double, age: Int, female: Boolean): String {
@@ -139,49 +158,77 @@ object Metrics {
     }
 
     /**
-     * Submaximal VO₂max estimate: fit heart rate against power over steady 30-s blocks, extrapolate
-     * to max HR to get maximal aerobic power, then apply the ACSM cycling equation. Needs at least
-     * 5 minutes of usable data across a 30 W+ power range, and a reasonable fit (r² ≥ 0.5).
+     * Submaximal VO₂max from one ride's heart rate, using steady 30-s blocks only (power steady, heart rate
+     * settled; medians resist grip spikes). Two methods:
+     * - Heart-rate reserve (Swain & Leutholtz 1997: %HRR ≈ %VO₂R): each steady block at 40–85% HRR gives
+     *   VO₂max = 3.5 + (VO₂ at that power − 3.5) / %HRR, with VO₂ at power from the ACSM cycling equation.
+     *   Works on constant-power rides; needs resting HR. Median of ≥ 6 blocks.
+     * - HR–power line extrapolated to max HR (needs ≥ 8 blocks over a 30 W+ range, r² ≥ 0.5).
+     * When both are available the two are averaged.
      */
     fun vo2FromHeartRate(samples: List<com.tisho.ride.data.Sample>, p: Profile): Double? {
-        val usable = samples.filter { it.t >= 180 && it.rpm >= 40 && it.watts >= 30 && it.hr >= p.maxHr * 0.5 && it.hr <= p.maxHr * 0.92 }
-        val blocks = usable.groupBy { it.t / 30 }.values.filter { it.size >= 20 }
-            .map { b -> b.map { it.watts.toDouble() }.average() to b.map { it.hr.toDouble() }.average() }
-        if (blocks.size < 10) return null
-        val xs = blocks.map { it.first }
-        val ys = blocks.map { it.second }
-        if (xs.max() - xs.min() < 30) return null
-        val mx = xs.average(); val my = ys.average()
-        val sxy = xs.indices.sumOf { (xs[it] - mx) * (ys[it] - my) }
-        val sxx = xs.sumOf { (it - mx) * (it - mx) }
-        val syy = ys.sumOf { (it - my) * (it - my) }
-        if (sxx <= 0 || syy <= 0) return null
-        val slope = sxy / sxx
-        val r2 = sxy * sxy / (sxx * syy)
-        if (slope <= 0 || r2 < 0.5) return null
-        val map = mx + (p.maxHr - my) / slope
-        if (map < 60 || map > 700) return null
-        return vo2max(map, p.weightKg)
+        if (p.weightKg <= 0 || p.maxHr <= p.restingHr + 20) return null
+        fun median(v: List<Double>) = v.sorted().let { it[it.size / 2] }
+        val blocks = samples.filter { it.t >= 180 && it.rpm >= 40 && it.watts >= 30 && it.hr > 0 }
+            .groupBy { it.t / 30 }.values.filter { it.size >= 20 }
+            .filter { b ->
+                val w = b.map { it.watts.toDouble() }; val m = w.average()
+                val hr = b.map { it.hr }
+                kotlin.math.sqrt(w.sumOf { (it - m) * (it - m) } / w.size) <= maxOf(10.0, m * 0.08) && hr.max() - hr.min() <= 8
+            }
+            .map { b -> median(b.map { it.watts.toDouble() }) to median(b.map { it.hr.toDouble() }) }
+
+        val reserve = blocks.mapNotNull { (w, hr) ->
+            val f = (hr - p.restingHr) / (p.maxHr - p.restingHr)
+            if (f !in 0.4..0.85) null else 3.5 + (vo2max(w, p.weightKg) - 3.5) / f
+        }.takeIf { it.size >= 6 }?.let(::median)
+
+        val line = blocks.filter { it.second <= p.maxHr * 0.92 && it.second >= p.maxHr * 0.5 }.takeIf { it.size >= 8 }?.let { bl ->
+            val xs = bl.map { it.first }; val ys = bl.map { it.second }
+            if (xs.max() - xs.min() < 30) return@let null
+            val mx = xs.average(); val my = ys.average()
+            val sxy = xs.indices.sumOf { (xs[it] - mx) * (ys[it] - my) }
+            val sxx = xs.sumOf { (it - mx) * (it - mx) }
+            val syy = ys.sumOf { (it - my) * (it - my) }
+            if (sxx <= 0 || syy <= 0 || sxy <= 0 || sxy * sxy / (sxx * syy) < 0.5) return@let null
+            val map = mx + (p.maxHr - my) / (sxy / sxx)
+            if (map < 60 || map > 700) null else vo2max(map, p.weightKg)
+        }
+        val v = listOfNotNull(reserve, line)
+        return if (v.isEmpty()) null else v.average().takeIf { it in 15.0..80.0 }
     }
 
-    data class Fitness(val vo2: Double, val source: String, val history: List<Pair<Long, Double>>)
+    /** Estimates needed before a heart-rate VO₂max is shown without the "early estimate" note. */
+    const val MIN_HR_ESTIMATES = 3
+
+    enum class FitnessSource { RAMP, HEART_RATE, ESTIMATE }
+    data class Fitness(val vo2: Double, val source: String, val history: List<Pair<Long, Double>>, val kind: FitnessSource = FitnessSource.ESTIMATE)
 
     /** Current VO₂max for a rider: recent ramp test, else median of recent ride estimates, else from FTP. */
     fun fitness(p: Profile, rides: List<Ride>, now: Long = System.currentTimeMillis()): Fitness {
         val day = 86_400_000L
-        val history = rides.filter { it.vo2Estimate > 0 }.sortedBy { it.startedAt }.map { it.startedAt to it.vo2Estimate }
-        val ramp = rides.filter { it.vo2Source == 2 && it.startedAt > now - 90 * day }.maxByOrNull { it.startedAt }
-        if (ramp != null) return Fitness(ramp.vo2Estimate, "ramp test on ${java.text.SimpleDateFormat("d MMM", java.util.Locale.getDefault()).format(java.util.Date(ramp.startedAt))}", history)
-        val recent = rides.filter { it.vo2Source == 1 && it.startedAt > now - 60 * day }.sortedByDescending { it.startedAt }.take(5).map { it.vo2Estimate }.sorted()
-        if (recent.isNotEmpty()) return Fitness(recent[recent.size / 2], "heart rate in your last ${recent.size} ride${if (recent.size == 1) "" else "s"}", history)
+        // A ramp only counts with >= 6 min of ramp after the 5-min warm-up (older app versions accepted shorter ones).
+        val usable = rides.filter { it.vo2Estimate > 0 && (it.vo2Source != 2 || it.durationSec >= RAMP_WARMUP_SEC + MIN_RAMP_SEC) }
+        val history = usable.sortedBy { it.startedAt }.map { it.startedAt to it.vo2Estimate }
+        val ramp = usable.filter { it.vo2Source == 2 && it.startedAt > now - 90 * day }.maxByOrNull { it.startedAt }
+        if (ramp != null) return Fitness(ramp.vo2Estimate, "ramp test on ${java.text.SimpleDateFormat("d MMM", java.util.Locale.getDefault()).format(java.util.Date(ramp.startedAt))}", history, FitnessSource.RAMP)
+        val recent = usable.filter { it.vo2Source == 1 && it.startedAt > now - 60 * day }.sortedByDescending { it.startedAt }.take(5).map { it.vo2Estimate }.sorted()
+        if (recent.isNotEmpty()) return Fitness(recent[recent.size / 2], if (recent.size >= MIN_HR_ESTIMATES) "heart rate in your last ${recent.size} rides"
+            else "heart rate in ${recent.size} ride${if (recent.size == 1) "" else "s"} — early estimate, firms up after $MIN_HR_ESTIMATES", history, FitnessSource.HEART_RATE)
         return Fitness(vo2max(p.ftp / 0.75, p.weightKg), if (p.ftpIsEstimated) "a rough estimate from your weight" else "your FTP", history)
     }
 
-    /** Fitness age: the age at which an average person of your sex has your VO₂max (idea from Nes et al. 2013, HUNT). */
+    /**
+     * Fitness age: the age at which the median cyclist of your sex has your VO₂max (idea from Nes et al. 2013,
+     * HUNT; norms from FRIEND cycle ergometry). Clamped to 20–85.
+     */
     fun fitnessAge(vo2: Double, female: Boolean): Int {
-        val (a, b) = if (female) 43.25 to 0.25 else 51.5 to 0.3
-        return ((a - vo2) / b).toInt().coerceIn(18, 90)
+        val pts = (if (female) cycleNormWomen else cycleNormMen).map { it.second to it.first }.reversed()
+        return interpolate(pts, vo2).roundToInt().coerceIn(20, 85)
     }
+
+    /** Fitness-age range for ±3 ml/kg/min, the typical error of field VO₂max estimates. */
+    fun fitnessAgeRange(vo2: Double, female: Boolean): IntRange = fitnessAge(vo2 + 3, female)..fitnessAge(vo2 - 3, female)
 
     data class RiderScore(
         val profile: Profile,

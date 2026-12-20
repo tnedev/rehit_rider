@@ -242,14 +242,15 @@ private fun FitnessCard(vm: AppViewModel, p: Profile) {
         Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(40.dp)) {
             com.tisho.ride.ui.Stat("VO₂max", "%.0f".format(fit.vo2), "ml/kg/min", C.cadence, big = true)
             com.tisho.ride.ui.Stat("Rating", com.tisho.ride.workout.Metrics.vo2Rating(fit.vo2, p.age, female), "for age ${p.age}")
-            com.tisho.ride.ui.Stat("Fitness age", "$fitnessAge", when {
-                fitnessAge < p.age -> "${p.age - fitnessAge} year${if (p.age - fitnessAge == 1) "" else "s"} younger"
-                fitnessAge > p.age -> "${fitnessAge - p.age} year${if (fitnessAge - p.age == 1) "" else "s"} older"
-                else -> "same as your age"
-            }, C.accent)
+            val range = com.tisho.ride.workout.Metrics.fitnessAgeRange(fit.vo2, female)
+            val rangeText = when {
+                range.first == range.last -> if (range.first <= 20) "20 or under" else "${range.first}+"
+                else -> "likely ${if (range.first <= 20) "≤20" else "${range.first}"}–${if (range.last >= 85) "85+" else "${range.last}"}"
+            }
+            com.tisho.ride.ui.Stat("Fitness age", if (fitnessAge >= 85) "85+" else if (fitnessAge <= 20) "≤20" else "≈$fitnessAge", rangeText, C.accent)
         }
         Spacer(Modifier.height(8.dp))
-        Text("Based on ${fit.source}.", color = C.muted)
+        Text("Based on ${fit.source}. Compared with cycling norms (FRIEND registry); field estimates are typically within ±3 ml/kg/min.", color = C.muted)
         if (fit.history.size >= 2) {
             Spacer(Modifier.height(12.dp))
             com.tisho.ride.ui.LineChart(listOf(com.tisho.ride.ui.Series(fit.history.map { it.second.toFloat() }, C.cadence, fill = true,

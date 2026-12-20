@@ -23,9 +23,12 @@ import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlin.math.roundToInt
 
 @OptIn(ExperimentalCoroutinesApi::class)
 private const val MIN_SAVE_SEC = 20
+
+private const val VO2_METHOD = 2
 
 class AppViewModel(app: Application) : AndroidViewModel(app) {
     private val ride = app as RideApp
@@ -61,6 +64,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         private set
 
     init {
+        viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) { recalculateVo2() }
         // Reconnect the rider's own heart-rate strap whenever the active profile changes.
         viewModelScope.launch {
             profile.collect { p ->
@@ -68,6 +72,18 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 if (addr != null) hrm.connect(addr) else hrm.disconnect()
             }
         }
+    }
+
+    /** Re-run the heart-rate VO₂max estimate on stored rides when the method changes (once per method version). */
+    private suspend fun recalculateVo2() {
+        val prefs = getApplication<Application>().getSharedPreferences("ride", android.content.Context.MODE_PRIVATE)
+        if (prefs.getInt("vo2Method", 0) >= VO2_METHOD) return
+        for (p in repo.db.profiles().allNow()) for (r in repo.db.rides().forProfileNow(p.id)) {
+            if (r.vo2Source == 2 && r.durationSec >= com.tisho.ride.workout.RAMP_WARMUP_SEC + com.tisho.ride.workout.MIN_RAMP_SEC) continue
+            val est = if (r.workoutId == "ramp") null else Metrics.vo2FromHeartRate(repo.samples(r.id), p)
+            repo.updateRide(r.copy(vo2Estimate = est ?: 0.0, vo2Source = if (est != null) 1 else 0))
+        }
+        prefs.edit().putInt("vo2Method", VO2_METHOD).apply()
     }
 
     fun selectProfile(id: Long) = repo.updateSettings(settings.value.copy(activeProfile = id))
@@ -108,13 +124,31 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun startRide(w: Workout): RideSession? {
         val p = profile.value ?: return null
         session?.finish()
-        val workout = if (w.id == "ramp") WorkoutLibrary.ramp(if (p.weightKg < 60 || p.age >= 60) 10 else 20).copy(name = w.name, protocol = w.protocol) else w
+        val workout = if (w.id == "ramp") rampFor(p).copy(name = w.name, protocol = w.protocol) else w
         return RideSession(viewModelScope, bike, hrm, power, p, workout, cues).also { session = it; it.start() }
     }
 
     /** Id of the auto-saved ride for the summary screen; null while saving or when too short to keep. */
     var savedRideId by androidx.compose.runtime.mutableStateOf<Long?>(null)
         private set
+
+    /**
+     * Ramp scaled to the rider so it reaches predicted maximal aerobic power in ~10 min: start 50% FTP,
+     * steps of ~6% of predicted max per minute. A rider-set FTP wins; the heart-rate estimate is used only
+     * while FTP is still the weight-based guess.
+     */
+    private fun rampFor(p: Profile): com.tisho.ride.workout.Workout {
+        val fit = Metrics.fitness(p, rides.value)
+        val fromHr = if (fit.kind == Metrics.FitnessSource.HEART_RATE) (fit.vo2 - 7) * p.weightKg / 10.8 else 0.0
+        val predMap = maxOf(100.0, if (p.ftpIsEstimated && fromHr > 0) fromHr else p.ftp / 0.75)
+        val ftp = predMap * 0.75
+        fun round5(x: Double) = (Math.round(x / 5) * 5).toInt()
+        return WorkoutLibrary.ramp(
+            startWatts = round5(ftp * 0.5).coerceAtLeast(30),
+            stepWatts = (predMap * 0.0625).roundToInt().coerceIn(6, 25),
+            warmupWatts = round5(ftp * 0.4).coerceAtLeast(25),
+        )
+    }
 
     /** Ends the ride and saves it straight away (rides under 20 s are dropped as accidental starts). */
     fun finishRide(): SessionResult? {

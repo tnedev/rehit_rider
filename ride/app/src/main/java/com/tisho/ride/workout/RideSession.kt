@@ -64,6 +64,9 @@ data class SessionResult(
     val sprintPeaks: List<Int> = emptyList(),
     val sprintEndRpm: List<Int> = emptyList(),
     val sprintInnateUsed: Int = 0,
+    val rampSeconds: Int = 0,
+    /** Ramp ended before 6 min: FTP and VO₂max were left unchanged. */
+    val rampTooShort: Boolean = false,
 )
 
 /** Runs one workout for one rider against the bike. */
@@ -101,6 +104,12 @@ class RideSession(
     private val sprintEndRpm = ArrayList<Int>()
     private val sprintRpms = ArrayList<Int>()
     private var lastHrWarning = 0
+    private var lastCadenceCue = -100
+    private var slowSeconds = 0
+    /** Ramp test bookkeeping: watts during ramp steps only (never the warm-up). */
+    private val rampWatts = ArrayList<Float>()
+    private val testWatts = ArrayList<Float>()
+    private val isRamp get() = workout.id == "ramp" && _state.value.stepIndex > 0
     private var sprintPeak = 0
     private var finishedResult: SessionResult? = null
     private val energy = EnergyModel(profile)
@@ -207,6 +216,14 @@ class RideSession(
         if (st.hr > 0) { hrSum += st.hr; hrCount++; maxHr = max(maxHr, st.hr) }
         hrZoneSeconds[Metrics.hrZone(st.hr, profile.maxHr)]++
         if (step.type == TargetType.SPRINT) { sprintPeak = max(sprintPeak, st.rpm); sprintRpms += st.rpm }
+        if (isRamp) rampWatts += w
+        if (workout.id == "ftp20" && step.type == TargetType.FREE) testWatts += w
+        // Cadence coaching: a quiet reminder when well under the step's range (low cadence in ERG = heavy legs).
+        slowSeconds = if (step.rpmLow > 0 && st.rpm in 1 until step.rpmLow - 10) slowSeconds + 1 else 0
+        if (slowSeconds >= 6 && st.elapsed - lastCadenceCue > 45) {
+            lastCadenceCue = st.elapsed
+            cues.say("Pick up your cadence to ${step.rpmLow}")
+        }
         if (st.hr > 0 && st.hr >= profile.maxHr * 0.95 && st.elapsed - lastHrWarning > 60) {
             lastHrWarning = st.elapsed
             cues.say("Heart rate very high. Ease off if you feel unwell.")
@@ -235,7 +252,7 @@ class RideSession(
         if (remaining == 10 && steps.getOrNull(st.stepIndex + 1)?.type == TargetType.SPRINT) cues.say("Sprint in 10 seconds")
 
         // Ramp test ends on its own when cadence collapses.
-        if (workout.openEnded && step.type == TargetType.WATTS) {
+        if (isRamp) {
             lowCadenceSeconds = if (st.rpm < 45) lowCadenceSeconds + 1 else 0
             if (lowCadenceSeconds >= 8) { finish(); return }
         }
@@ -305,14 +322,22 @@ class RideSession(
         )
         var newFtp: Int? = null
         var vo2: Double? = null
-        if (workout.id == "ftp20" && ride.peak20m > 0) {
-            newFtp = (ride.peak20m * if (ride.peak20m * 0.95 / profile.weightKg < 3.0) 0.92 else 0.95).roundToInt()
+        // 20-min test: only the test step counts; factor eases from 0.92 (≤2.5 W/kg) to 0.95 (≥3.5 W/kg).
+        if (workout.id == "ftp20" && testWatts.size >= 1140 && profile.weightKg > 0) {
+            val p20 = Metrics.peak(testWatts, minOf(1200, testWatts.size))
+            val wkg = p20 / profile.weightKg
+            newFtp = (p20 * (0.92 + 0.03 * ((wkg - 2.5) / 1.0).coerceIn(0.0, 1.0))).roundToInt()
         }
-        if (workout.id == "ramp" && ride.peak1m > 0) {
-            newFtp = (ride.peak1m * 0.75).roundToInt()
-            vo2 = Metrics.vo2max(ride.peak1m, profile.weightKg)
+        // Ramp: only the ramp steps count, and only a ramp of >= 6 min measures the rider's limit.
+        val rampSeconds = rampWatts.size
+        val rampPeak1m = Metrics.peak(rampWatts, 60)
+        val rampTooShort = workout.id == "ramp" && rampSeconds < MIN_RAMP_SEC
+        if (workout.id == "ramp" && !rampTooShort && rampPeak1m > 0) {
+            newFtp = (rampPeak1m * 0.75).roundToInt()
+            vo2 = Metrics.vo2max(rampPeak1m, profile.weightKg)
         }
-        val rideVo2 = vo2 ?: Metrics.vo2FromHeartRate(samples, profile)
+        // Ramp HR lags the rising power, so a ramp never feeds the heart-rate VO₂max estimate.
+        val rideVo2 = vo2 ?: if (workout.id == "ramp") null else Metrics.vo2FromHeartRate(samples, profile)
         val vo2Source = if (vo2 != null) 2 else if (rideVo2 != null) 1 else 0
         var newSprint: Int? = null
         if (sprintEndRpm.isNotEmpty() && sprintPeaks.any { it > 30 }) {
@@ -325,6 +350,6 @@ class RideSession(
                 else -> sprintInnate
             }.coerceIn(40, PowerModel.MAX_INNATE)
         }
-        return SessionResult(ride.copy(vo2Estimate = rideVo2 ?: 0.0, vo2Source = vo2Source), samples.toList(), newFtp, vo2, newSprint, sprintPeaks.toList(), sprintEndRpm.toList(), sprintInnate)
+        return SessionResult(ride.copy(vo2Estimate = rideVo2 ?: 0.0, vo2Source = vo2Source), samples.toList(), newFtp, vo2, newSprint, sprintPeaks.toList(), sprintEndRpm.toList(), sprintInnate, rampSeconds, rampTooShort)
     }
 }

@@ -99,6 +99,13 @@ fun SummaryScreen(vm: AppViewModel, nav: NavHostController) {
                 Row(verticalAlignment = Alignment.CenterVertically) { Icon(Icons.Filled.EmojiEvents, null, tint = C.power); Spacer(Modifier.width(8.dp)); Label("New personal records", C.power) }
                 for (pr in prs) Text(pr, style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 6.dp))
             }
+            if (r.rampTooShort) Panel {
+                Label("Fitness test ended early", C.power)
+                Spacer(Modifier.height(8.dp))
+                Text("You rode ${fmtTime(r.rampSeconds)} of the ramp. It needs at least 6 minutes after the warm-up to find your limit, so your FTP and VO₂max were not changed.", style = MaterialTheme.typography.bodyLarge)
+                Spacer(Modifier.height(6.dp))
+                Text("Next time keep 85–95 rpm and carry on until your legs can't hold the cadence — the last 2–3 minutes should feel really hard.", color = C.muted)
+            }
             if (r.newFtp != null) Panel {
                 Label("Ramp test result", C.accent)
                 Row(Modifier.padding(vertical = 10.dp), horizontalArrangement = Arrangement.spacedBy(28.dp)) {

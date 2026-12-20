@@ -122,7 +122,7 @@ object WorkoutLibrary {
 
     val rehit3 = Workout(
         "rehit3", "REHIT 3×20", Category.QUICK,
-        "The Gillen protocol: three 20-s all-out sprints inside 10 minutes.",
+        "Three 20-second all-out sprints with easy pedalling between — done in 10 minutes.",
         "Gillen et al. 2016 (PLoS One): 3×20-s sprints, 3×/week for 12 weeks, matched 45-min moderate sessions for VO₂max and " +
             "insulin sensitivity. Newer meta-analyses show the third sprint adds little — choose it for variety, not extra gains.",
         listOf(
@@ -147,7 +147,7 @@ object WorkoutLibrary {
 
     val sit4x30 = Workout(
         "sit4x30", "Sprint intervals 4×30", Category.QUICK,
-        "Advanced: four 30-second all-out Wingate sprints with 4-minute recoveries.",
+        "Advanced: four 30-second all-out sprints with 4 minutes easy between. Very demanding.",
         "Classic sprint interval training raises VO₂max and muscle oxidative capacity (Vollaard & Metcalfe 2017, Sports Med), " +
             "but it is no better than 2×20 s REHIT and much harder to tolerate. Only for riders with several weeks of REHIT behind them.",
         listOf(ftp(300, "Warm-up", 50, "Build gradually", 75, 95)) +
@@ -170,7 +170,7 @@ object WorkoutLibrary {
 
     val tabata = Workout(
         "tabata", "Tabata 20/10", Category.QUICK,
-        "Eight rounds of 20 seconds very hard, 10 seconds easy. 4 brutal minutes.",
+        "Eight rounds of 20 s very hard and 10 s easy — 4 minutes of work in a 15-minute session with warm-up and cool-down.",
         "Tabata et al. 1996: 6 weeks of 8×(20 s at ~170% VO₂max / 10 s rest) improved both aerobic capacity and anaerobic " +
             "capacity by 28%. Expect to be unable to hold the target in the final rounds — that's the point.",
         listOf(ftp(360, "Warm-up", 55, "Easy to moderate", 80, 95)) +
@@ -192,7 +192,7 @@ object WorkoutLibrary {
 
     val thirtyFifteen = Workout(
         "30-15", "Rønnestad 30/15", Category.INTERVALS,
-        "Three sets of 13×(30 s hard / 15 s easy). Big time at high oxygen uptake.",
+        "Three rounds of 13 quick bursts (30 s hard, 15 s easy). Keeps your heart and lungs near peak effort.",
         "Rønnestad et al. 2015/2020: short 30/15 intervals produced greater time near VO₂max and larger performance gains in " +
             "trained cyclists than 4×5-min long intervals at the same perceived effort.",
         listOf(ftp(600, "Warm-up", 55, "Build", 80, 95)) +
@@ -205,7 +205,7 @@ object WorkoutLibrary {
 
     val seiler4x8 = Workout(
         "4x8", "Seiler 4×8", Category.INTERVALS,
-        "Four 8-minute efforts just above threshold with 2-minute recoveries. A proven VO₂max builder.",
+        "Four 8-minute hard, steady efforts just above your 1-hour pace, with 2-minute recoveries.",
         "In recreational cyclists, 4×8-min intervals (~90% HRmax) improved performance more than 4×4 or 4×16 (Seiler et al. " +
             "2013). Meta-analysis: intervals ≥2 min and ≥15 min of total hard work give the largest VO₂max gains (Wen 2019).",
         warm + repeat(4, ftp(480, "8-min effort", 105, "Strong and steady", 85, 100), ftp(120, "Recover", 50, "Easy", 80, 90)).dropLast(1) +
@@ -215,7 +215,7 @@ object WorkoutLibrary {
 
     val vo2_5x3 = Workout(
         "5x3", "VO₂max 5×3", Category.INTERVALS,
-        "Five 3-minute efforts at 115% FTP with equal recovery.",
+        "Five hard 3-minute pushes with 3 minutes easy between. Heavy breathing by the end — builds VO₂max.",
         "Long intervals (≥2 min) near maximal aerobic power give the biggest VO₂max gains in meta-analyses (Wen et al. 2019, " +
             "J Sci Med Sport). A step up from 4×4 and a bridge to 4×8.",
         warm + repeat(5, ftp(180, "3-min effort", 115, "Hard, breathe rhythmically", 90, 105), ftp(180, "Recover", 50, "Easy", 80, 90)).dropLast(1) +
@@ -235,7 +235,7 @@ object WorkoutLibrary {
 
     val microbursts = Workout(
         "40-20", "40/20 microbursts", Category.INTERVALS,
-        "Two sets of 10×(40 s at 120% / 20 s easy). Punchy but manageable.",
+        "Two sets of 10 punchy intervals (40 s very hard, 20 s easy). Fast-moving and tough.",
         "A common coaching format for accumulating time at high intensity with short recoveries. Evidence is mostly " +
             "physiological rather than long-term trials — a good, varied entry to short intervals.",
         warm + repeat(2, *(repeat(10, ftp(40, "On", 120, "Punch it", 90, 110), ftp(20, "Off", 50, "Easy"))).toTypedArray(), ftp(300, "Set recovery", 45, "Easy spin")).dropLast(1) +
@@ -245,7 +245,7 @@ object WorkoutLibrary {
 
     val overUnders = Workout(
         "overunder", "Over-unders 3×9", Category.INTERVALS,
-        "Three 9-minute blocks alternating just under and just over threshold. Teaches you to clear fatigue at pace.",
+        "Three 9-minute blocks alternating steady-hard and slightly harder. Teaches your legs to recover without backing off.",
         "Coaching practice rather than a studied protocol: surging above threshold then recovering slightly below it is used " +
             "by coaches to train lactate clearance and pacing.",
         warm + repeat(3, *(repeat(3, ftp(120, "Under", 95, "Just below threshold", 85, 95), ftp(60, "Over", 108, "Surge", 85, 95))).toTypedArray(), ftp(300, "Easy", 50, "Recover")).dropLast(1) +
@@ -266,7 +266,7 @@ object WorkoutLibrary {
 
     val sweetSpot = Workout(
         "sweetspot", "Sweet spot 3×10", Category.INTERVALS,
-        "Three 10-minute blocks just below threshold. Efficient fitness builder.",
+        "Three 10-minute 'comfortably hard' blocks — hard enough to build fitness, steady enough to repeat.",
         "Riding at 88–94% of FTP gives a high training stimulus for modest fatigue (Coggan & Allen, Training and Racing with " +
             "a Power Meter). A staple for time-crunched riders.",
         listOf(ftp(480, "Warm-up", 55, "Build", 80, 95)) +
@@ -277,7 +277,7 @@ object WorkoutLibrary {
 
     val threshold = Workout(
         "2x20", "Threshold 2×20", Category.INTERVALS,
-        "The classic: two 20-minute efforts at threshold.",
+        "Two 20-minute sustained efforts at the hardest steady pace you could hold for an hour.",
         "Sustained work at 95–100% FTP raises the power you can hold for an hour (Coggan). Hard, but the most direct way to " +
             "lift threshold.",
         listOf(ftp(600, "Warm-up", 55, "Build", 80, 95), ftp(1200, "Threshold", 97, "Steady and strong", 85, 100),
@@ -337,15 +337,19 @@ object WorkoutLibrary {
         intensity = 1,
     )
 
-    /** Ramp test: +20 W/min, or +10 W/min for riders under 60 kg or aged 60+. */
-    fun ramp(stepWatts: Int = 20) = Workout(
+    /**
+     * Ramp test scaled to the rider so it lasts ~8–12 min: warm-up at 40% FTP, ramp from 50% FTP in steps of
+     * ~6% of predicted maximal aerobic power per minute (8–25 W), reaching the predicted maximum around 10 min.
+     */
+    fun ramp(startWatts: Int = 100, stepWatts: Int = 20, warmupWatts: Int = 70) = Workout(
         "ramp", "Ramp FTP test", Category.TEST,
-        "Power rises every minute until you can't keep going. Sets your FTP and estimates VO₂max.",
-        "FTP ≈ 75% of your best 1-minute power in a ramp test (coaching standard; true value is usually 72–77%). Riders with a " +
-            "big sprint may be overestimated. VO₂max is estimated from peak power with the ACSM cycling equation. Ride until " +
-            "failure — the test ends when your cadence collapses or you press Finish.",
-        listOf(ftp(300, "Warm-up", 45, "Easy, 85–95 rpm", 85, 95)) +
-            (0 until 50).map { i -> Step(60, "Ramp ${i + 1}", TargetType.WATTS, (if (stepWatts == 20) 100 else 60) + stepWatts * i, "Hold your cadence", 80, 100) },
+        "Power rises every minute until you can't keep the pedals turning. Sets your FTP and estimates VO₂max.",
+        "FTP ≈ 75% of your best 1-minute power in a ramp test (coaching standard; usually 72–77%). VO₂max is estimated " +
+            "from peak power with the ACSM cycling equation and compared with cycling norms (FRIEND registry). The ramp is " +
+            "scaled to you and needs at least 6 minutes after the warm-up to count — keep 80–95 rpm and ride until your " +
+            "legs can't hold the cadence, not until it feels hard.",
+        listOf(Step(RAMP_WARMUP_SEC, "Warm-up", TargetType.WATTS, warmupWatts, "Easy, 85–95 rpm", 85, 95)) +
+            (0 until 60).map { i -> Step(60, "Ramp ${i + 1}", TargetType.WATTS, startWatts + stepWatts * i, "Keep 80 to 95 rpm", 80, 95) },
         openEnded = true,
         intensity = 5,
     )
