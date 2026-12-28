@@ -97,7 +97,7 @@ fun HomeScreen(vm: AppViewModel, nav: NavHostController) {
                         Spacer(Modifier.width(28.dp))
                         Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
                             MiniStat(Icons.Filled.LocalFireDepartment, "${Metrics.weekStreak(rides)} week streak", C.accent)
-                            MiniStat(Icons.Filled.Bolt, "${weekRides.size} rides · ${weekRides.sumOf { it.kcal }.toInt()} kcal", C.power)
+                            MiniStat(Icons.Filled.Bolt, "${weekRides.size} ${if (weekRides.size == 1) "ride" else "rides"} · ${weekRides.sumOf { it.kcal }.toInt()} kcal", C.power)
                             MiniStat(Icons.Filled.Schedule, "${weekRides.sumOf { it.durationSec } / 60} min ridden", C.cadence)
                         }
                     }
@@ -111,6 +111,7 @@ fun HomeScreen(vm: AppViewModel, nav: NavHostController) {
                 for (w in top3) WorkoutCard(w, p, Modifier.weight(1f), onInfo = { info = w }) { open(w) }
             }
         }
+        item { RoadShelf(vm) { nav.navigate("road/${it.id}") } }
         val groups = workouts.groupBy { it.category }
         for (cat in Category.entries) {
             val list = groups[cat].orEmpty()

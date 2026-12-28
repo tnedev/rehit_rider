@@ -95,7 +95,7 @@ class BikeConnection(private val context: Context, private val power: PowerModel
 
     val resistance: Int get() = wantedInnate
 
-    fun connect() {
+    @Synchronized fun connect() {
         if (simulate || port != null) return
         val driver = UsbSerialProber.getDefaultProber().findAllDrivers(usb)
             .firstOrNull { it.device.vendorId == Protocol.FTDI_VENDOR }
@@ -125,7 +125,7 @@ class BikeConnection(private val context: Context, private val power: PowerModel
         session = scope.launch { runSession() }
     }
 
-    fun disconnect() {
+    @Synchronized fun disconnect() {
         session?.cancel()
         session = null
         port?.let { p ->
@@ -147,7 +147,8 @@ class BikeConnection(private val context: Context, private val power: PowerModel
         val buf = ByteArray(256)
         while (scope.isActive && port === p) {
             val n = try { p.read(buf, 200) } catch (e: Exception) { Log.w(tag, "read", e); break }
-            if (n <= 0) continue
+            // When another app has the port, reads fail at once instead of waiting: don't spin on that.
+            if (n <= 0) { delay(20); continue }
             val now = System.currentTimeMillis()
             for (pkt in parser.feed(buf, n)) when (pkt) {
                 is Packet.Ping -> _telemetry.update { it.copy(firmware = pkt.firmware) }

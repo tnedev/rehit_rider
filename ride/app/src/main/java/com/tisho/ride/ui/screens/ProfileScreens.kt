@@ -67,13 +67,11 @@ fun ProfilesScreen(vm: AppViewModel, nav: NavHostController) {
         Spacer(Modifier.height(48.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(36.dp), verticalAlignment = Alignment.Top) {
             for (p in profiles.filterNot { it.guest }) {
-                Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.width(150.dp)) {
+                val pick = { vm.selectProfile(p.id); nav.navigate("home") { popUpTo(0) } }
+                Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.width(150.dp).clip(RoundedCornerShape(20.dp)).clickable(onClick = pick)) {
                     Box {
                         Box(Modifier.border(4.dp, if (p.id == active?.id) C.accent else Color.Transparent, CircleShape).padding(6.dp)) {
-                            Avatar(p, 128.dp) {
-                                vm.selectProfile(p.id)
-                                nav.navigate("home") { popUpTo(0) }
-                            }
+                            Avatar(p, 128.dp, pick)
                         }
                         IconButton(onClick = { nav.navigate("profileEdit?id=${p.id}") }, modifier = Modifier.align(Alignment.BottomEnd).clip(CircleShape).background(C.surface2)) {
                             Icon(Icons.Filled.Edit, "Edit", tint = C.text)
@@ -83,18 +81,18 @@ fun ProfilesScreen(vm: AppViewModel, nav: NavHostController) {
                     Text(p.name, style = MaterialTheme.typography.titleLarge, textAlign = TextAlign.Center)
                 }
             }
-            Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.width(150.dp)) {
+            Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.width(150.dp).clip(RoundedCornerShape(20.dp)).clickable { vm.startGuest { nav.navigate("home") { popUpTo(0) } } }) {
                 Box(
-                    Modifier.padding(6.dp).size(128.dp).clip(CircleShape).background(C.surface2).clickable { vm.startGuest { nav.navigate("home") { popUpTo(0) } } },
+                    Modifier.padding(6.dp).size(128.dp).clip(CircleShape).background(C.surface2),
                     contentAlignment = Alignment.Center,
                 ) { Icon(Icons.Filled.PersonOutline, "Guest", tint = C.muted, modifier = Modifier.size(56.dp)) }
                 Spacer(Modifier.height(12.dp))
                 Text("Guest", style = MaterialTheme.typography.titleLarge, color = C.muted)
                 Text("No profile needed", style = MaterialTheme.typography.bodyMedium, color = C.muted)
             }
-            Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.width(150.dp)) {
+            Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.width(150.dp).clip(RoundedCornerShape(20.dp)).clickable { nav.navigate("profileEdit?id=0&first=${profiles.isEmpty()}") }) {
                 Box(
-                    Modifier.padding(6.dp).size(128.dp).clip(CircleShape).background(C.surface2).clickable { nav.navigate("profileEdit?id=0&first=${profiles.isEmpty()}") },
+                    Modifier.padding(6.dp).size(128.dp).clip(CircleShape).background(C.surface2),
                     contentAlignment = Alignment.Center,
                 ) { Icon(Icons.Filled.Add, "Add rider", tint = C.muted, modifier = Modifier.size(56.dp)) }
                 Spacer(Modifier.height(12.dp))

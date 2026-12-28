@@ -67,6 +67,8 @@ import com.tisho.ride.ui.screens.ProfilesScreen
 import com.tisho.ride.ui.screens.ProgressScreen
 import com.tisho.ride.ui.screens.RideDetailScreen
 import com.tisho.ride.ui.screens.RideScreen
+import com.tisho.ride.ui.screens.RoadDetailScreen
+import com.tisho.ride.ui.screens.RoadRideScreen
 import com.tisho.ride.ui.screens.SettingsScreen
 import com.tisho.ride.ui.screens.SummaryScreen
 import com.tisho.ride.ui.screens.WorkoutDetailScreen
@@ -119,7 +121,7 @@ fun AppRoot(vm: AppViewModel) {
     val profiles by vm.profiles.collectAsState()
     val entry by nav.currentBackStackEntryAsState()
     val route = entry?.destination?.route ?: ""
-    val showChrome = tabs.any { it.route == route } || route.startsWith("workout/") || route.startsWith("rides/") || route.startsWith("builder")
+    val showChrome = tabs.any { it.route == route } || route.startsWith("workout/") || route.startsWith("road/") || route.startsWith("rides/") || route.startsWith("builder")
 
     LaunchedEffect(profile?.id) {
         if (profile == null && route.isNotEmpty() && route != "profiles" && route != "profileEdit?id={id}&first={first}") {
@@ -204,6 +206,8 @@ private fun Graph(vm: AppViewModel, nav: NavHostController) {
             arguments = listOf(navArgument("id") { type = NavType.LongType; defaultValue = 0L }),
         ) { BuilderScreen(vm, nav, it.arguments?.getLong("id") ?: 0L) }
         composable("ride") { RideScreen(vm, nav) }
+        composable("road/{id}") { RoadDetailScreen(vm, nav, it.arguments?.getString("id") ?: "") }
+        composable("roadride") { RoadRideScreen(vm, nav) }
         composable("summary") { SummaryScreen(vm, nav) }
         composable("history") { HistoryScreen(vm, nav) }
         composable("rides/{id}") { RideDetailScreen(vm, nav, it.arguments?.getString("id")?.toLongOrNull() ?: 0L) }

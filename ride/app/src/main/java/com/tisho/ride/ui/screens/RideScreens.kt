@@ -95,9 +95,15 @@ fun SummaryScreen(vm: AppViewModel, nav: NavHostController) {
             RideReport(r.ride, r.samples, p)
         }
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-            if (prs.isNotEmpty()) Panel {
+            if (prs.isNotEmpty()) Panel(Modifier.fillMaxWidth()) {
                 Row(verticalAlignment = Alignment.CenterVertically) { Icon(Icons.Filled.EmojiEvents, null, tint = C.power); Spacer(Modifier.width(8.dp)); Label("New personal records", C.power) }
                 for (pr in prs) Text(pr, style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 6.dp))
+            }
+            vm.roadOutcome?.takeIf { it.isNotEmpty() }?.let { lines ->
+                Panel(Modifier.fillMaxWidth()) {
+                    Label("On the road", C.accent)
+                    for (l in lines) Text(l, style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 6.dp))
+                }
             }
             if (r.rampTooShort) Panel {
                 Label("Fitness test ended early", C.power)
@@ -268,7 +274,7 @@ fun HistoryScreen(vm: AppViewModel, nav: NavHostController) {
             item {
                 Row(Modifier.padding(top = 16.dp, bottom = 4.dp)) {
                     Text("Week of ${com.tisho.ride.ui.fmtDay(week)}", style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
-                    Text("${list.size} rides · ${list.sumOf { it.durationSec } / 60} min · ${"%.1f".format(list.sumOf { it.distanceM } / 1000)} km · ${list.sumOf { it.kcal }.toInt()} kcal · ${list.sumOf { it.tss }.toInt()} TSS", color = C.muted)
+                    Text("${list.size} ${if (list.size == 1) "ride" else "rides"} · ${list.sumOf { it.durationSec } / 60} min · ${"%.1f".format(list.sumOf { it.distanceM } / 1000)} km · ${list.sumOf { it.kcal }.toInt()} kcal · ${list.sumOf { it.tss }.toInt()} TSS", color = C.muted)
                 }
             }
             items(list, key = { it.id }) { r ->

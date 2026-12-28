@@ -1,16 +1,22 @@
 # REHIT Rider
 
 A free Android trainer app for exercise bikes with the FTDI USB control board, as found in some CAROL bikes. It
-connects to the bike directly over USB: no account, no subscription and no internet needed. All data stays on the
-tablet.
+connects to the bike directly over USB: no account and no subscription. All data stays on the tablet, and internet is
+only needed for the optional real-road rides (videos and maps).
+
+![Riding a filmed Alpine road](docs/screenshots/road-ride.jpg)
 
 | | |
 |---|---|
-| ![Home](docs/screenshots/home.png) | ![Workout](docs/screenshots/workout.png) |
+| ![Home](docs/screenshots/home.png) | ![Real road route](docs/screenshots/road-route.jpg) |
+| ![Workout](docs/screenshots/workout.png) | ![Ride summary](docs/screenshots/summary.png) |
 | ![Riders leaderboard](docs/screenshots/leaderboard.png) | ![Progress](docs/screenshots/progress.png) |
+
+<sub>The riders shown are made up. Road video: Fred Van Gestel, CC BY-NC-SA 4.0. Map: © OpenStreetMap contributors. See [Credits](#credits).</sub>
 
 ## Features
 
+- **Real roads:** ride five filmed routes, where the video follows your speed and the bike follows the hills ([details](#real-roads))
 - **29 workouts** based on published research, plus a builder for your own
 - **Adaptive REHIT:**
   - Each rider's sprint load starts at the research standard: 7.5% of body mass, or 5% for riders aged 60+.
@@ -30,6 +36,29 @@ tablet.
 - **Phone sync:** each rider's rides go to their own phone's Google Fit / Samsung Health.
 - **Starts with the tablet**, as its home app.
 - **Your data:** backup and restore, CSV export, and TCX export for Strava or Garmin.
+
+## Real roads
+
+Ride a real road filmed from the handlebars. How hard you pedal sets your speed, your speed drives the video, and the
+bike gets heavier or lighter with the slope.
+
+| Route | Where | Distance | Climbing | Parts you can ride on their own |
+|---|---|---|---|---|
+| Bürgerholz gravel | Hannover, Germany | 21 km | 40 m | Short ride (7 km), first half (10 km) |
+| Châtillon to Menée | Drôme, French Alps | 17 km | 270 m | Whole route only |
+| Benther Berg gravel | Hannover, Germany | 26 km | 195 m | The hills (12 km) |
+| Deister and Nienstedter Pass | Hannover, Germany | 60 km | 645 m | First climb (5 km), both climbs (27 km) |
+| Col de Pennes | Drôme, French Alps | 46 km | 1,210 m | First climb (11 km), second climb (14 km) |
+
+- **Downloaded when you want them.** Videos aren't part of the app. Pick a part of a route and only that part is fetched (about 1–11 GB) from the filmer's own site. Downloads carry on where they stopped, and you can delete them any time.
+- **Virtual gears**, automatic or with the − / + buttons, so steep climbs stay rideable.
+- **Hill feel:** choose how much of each slope you feel in the pedals (30–100%).
+- **Someone to race:** the rider who filmed the route, your own best time, or another rider on the same bike.
+- **Real map and elevation profile** with your place and your rival's. The small map follows you as you ride; tap it to see the whole route. On the route page you can open it full screen, drag and zoom.
+- **Stop any time** and continue from the same spot another day.
+
+Speed comes from power, your weight, slope, rolling resistance and air drag, with momentum, so you can coast downhill.
+On descents the app holds you to a sensible speed for the road.
 
 ## Workouts
 
@@ -79,6 +108,22 @@ Each phone only receives the rides of the rider it was linked to.
 ## Build
 
 Open `ride/` in Android Studio, or run `gradle assembleRelease`. It needs JDK 17, SDK 36 and Gradle 8.12.1.
+
+Run the tests with `gradle :app:testDebugUnitTest`. Set `ROAD_LIVE=1` to also check that the route files are still online.
+
+## Credits
+
+The real-road videos and GPS tracks are the work of the people who filmed them, who share them for free. This project
+doesn't host or bundle them: the app downloads them from the original sites, and shows the filmer's name on every route.
+
+- **Fred Van Gestel**, [cycling.vangestel.online](https://cycling.vangestel.online): *Col de Pennes* and *Col de Menée, part 1*. Licensed [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/). The road video in the screenshots above is his, with the app's display on top; those screenshots are shared under the same licence.
+- **meisterlampe0082**, [meisterlampe0082.ebeling-hoppe.de](https://meisterlampe0082.ebeling-hoppe.de): *Bürgerholz*, *Benther Berg* and *Deister* routes. All rights stay with the author.
+
+Maps are © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright), from data under the Open Database License. The app loads only the map squares on screen and keeps them on the tablet, following the [tile usage policy](https://operations.osmfoundation.org/policies/tiles/).
+
+If you filmed one of these routes and want it changed or removed, please open an issue.
+
+Built with [usb-serial-for-android](https://github.com/mik3y/usb-serial-for-android) (MIT) and AndroidX, Jetpack Compose and Media3 (Apache 2.0).
 
 ## Disclaimer
 

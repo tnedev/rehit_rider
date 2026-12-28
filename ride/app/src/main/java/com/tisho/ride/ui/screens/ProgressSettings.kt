@@ -296,8 +296,9 @@ fun SettingsScreen(vm: AppViewModel, nav: NavHostController) {
             }
             SectionTitle("About")
             Panel {
-                Text("REHIT Rider 1.0 — free, independent trainer app for your bike. github.com/tnedev/rehit_rider", style = MaterialTheme.typography.bodyLarge)
+                Text("REHIT Rider ${com.tisho.ride.BuildConfig.VERSION_NAME} — free, independent trainer app for your bike. github.com/tnedev/rehit_rider", style = MaterialTheme.typography.bodyLarge)
                 Text("Power is calculated from this bike's own calibration. Training metrics use Coggan TSS/CTL/ATL, Tanaka max HR and the ACSM cycling VO₂ equation. Not medical advice: stop if you feel unwell.", color = C.muted)
+                Text("Real road videos and GPS tracks belong to the people who filmed them and are downloaded from their own sites: meisterlampe0082 (meisterlampe0082.ebeling-hoppe.de) and Fred Van Gestel (cycling.vangestel.online, CC BY-NC-SA 4.0). Thank you both! Maps: © OpenStreetMap contributors (openstreetmap.org/copyright).", color = C.muted)
             }
         }
     }
@@ -306,7 +307,7 @@ fun SettingsScreen(vm: AppViewModel, nav: NavHostController) {
         onDismissRequest = { confirmWipe = false },
         title = { Text("Delete all rides?") },
         text = { Text("Every ride for ${profile?.name} will be removed. Profiles and custom workouts stay.") },
-        confirmButton = { TextButton(onClick = { profile?.let { scope.launch { vm.repo.deleteAllRides(it.id) } }; confirmWipe = false }) { Text("Delete", color = C.heart) } },
+        confirmButton = { TextButton(onClick = { profile?.let { scope.launch { vm.repo.deleteAllRides(it.id); vm.roads.forget(it.id) } }; confirmWipe = false }) { Text("Delete", color = C.heart) } },
         dismissButton = { TextButton(onClick = { confirmWipe = false }) { Text("Cancel") } },
     )
 }

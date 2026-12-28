@@ -9,6 +9,13 @@ import com.tisho.ride.RideApp
 import com.tisho.ride.data.Profile
 import com.tisho.ride.data.Ride
 import com.tisho.ride.data.Settings
+import com.tisho.ride.road.CameraRider
+import com.tisho.ride.road.Rival
+import com.tisho.ride.ui.screens.km
+import com.tisho.ride.road.RoadRoute
+import com.tisho.ride.road.RoadSession
+import com.tisho.ride.road.Section
+import com.tisho.ride.road.Track
 import com.tisho.ride.workout.Metrics
 import com.tisho.ride.workout.RideSession
 import com.tisho.ride.workout.SessionResult
@@ -39,6 +46,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     val cues = ride.cues
     val health = ride.health
     val sync = ride.sync
+    val roads = ride.roads
 
     val settings: StateFlow<Settings> = repo.settings
     val profiles = repo.profiles.stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
@@ -110,7 +118,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         repo.saveProfile(p.copy(healthSync = on))
     }
 
-    fun deleteProfile(p: Profile) = viewModelScope.launch { sync.unlinkProfile(p.id); repo.deleteProfile(p) }
+    fun deleteProfile(p: Profile) = viewModelScope.launch { sync.unlinkProfile(p.id); roads.forget(p.id); repo.deleteProfile(p) }
 
     fun updateSettings(s: Settings) {
         repo.updateSettings(s)
@@ -122,6 +130,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun workout(id: String): Workout? = workouts.value.firstOrNull { it.id == id }
 
     fun startRide(w: Workout): RideSession? {
+        roadOutcome = null
         val p = profile.value ?: return null
         session?.finish()
         val workout = if (w.id == "ramp") rampFor(p).copy(name = w.name, protocol = w.protocol) else w
@@ -160,6 +169,51 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         return r
     }
 
+    var road: RoadSession? = null
+        private set
+
+    /** How the last road ride went against the rider's best and the rival; null after other workouts. */
+    var roadOutcome: List<String>? = null
+        private set
+
+    fun startRoad(r: RoadRoute, s: Section, t: Track, rival: Rival?, startMetres: Double): RoadSession? {
+        val p = profile.value ?: return null
+        session?.finish(); session = null
+        road?.finish()
+        return RoadSession(viewModelScope, bike, hrm, power, p, r, s, t, rival, startMetres, roads.hillFeel, cues).also { road = it; it.start() }
+    }
+
+    /** Ends a road ride: saves it like any other, remembers the spot, and keeps the time if it's the rider's best. */
+    fun finishRoad(): SessionResult? {
+        val s = road ?: return null
+        val r = s.finish()
+        road = null
+        lastResult = r
+        savedRideId = null
+        roadOutcome = null
+        if (r.ride.durationSec >= MIN_SAVE_SEC) {
+            viewModelScope.launch { savedRideId = save(r) }
+            roads.savePlace(s.profile.id, s.route, s.section, if (s.completed) 0.0 else s.state.value.at - s.from)
+            val sec = r.ride.durationSec
+            roadOutcome = when {
+                !s.completed -> listOf("You stopped after ${km(s.state.value.at - s.from)}. Continue from there next time.")
+                !s.fromTheStart -> listOf("You reached the end of ${s.section.name.lowercase()}.")
+                else -> {
+                    val before = roads.bests.offer("${s.route.id}_${s.section.id}", s.profile, s.trace)
+                    listOfNotNull(
+                        when { before == null -> null; before == 0 -> "First time on this road: ${fmtTime(sec)}"; else -> "New best time: ${fmtTime(sec)}, ${fmtTime(before - sec)} faster" },
+                        s.rival?.let { v -> val d = v.seconds - sec; val who = if (v.name == s.profile.name) "your best" else v.name.replaceFirstChar { c -> if (v is CameraRider) c.lowercase() else c.toString() }
+                            if (v is CameraRider) (if (d >= 0) "You beat the $who by ${fmtTime(d)}" else "The $who was ${fmtTime(-d)} faster")
+                            else if (d >= 0) "You beat $who by ${fmtTime(d)}" else "${fmtTime(-d)} behind $who" },
+                    )
+                }
+            }
+        }
+        return r
+    }
+
+    fun discardRoad() { road?.finish(); road = null; lastResult = null }
+
     fun discardRide() { session?.finish(); session = null; lastResult = null }
 
     private suspend fun save(r: SessionResult): Long {
@@ -182,6 +236,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     fun deleteFinishedRide() {
         savedRideId?.let { deleteRide(it) }
+        if (roadOutcome != null) roads.bests.undoLast()
         savedRideId = null
         lastResult = null
     }
