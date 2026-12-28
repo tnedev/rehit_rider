@@ -140,6 +140,7 @@ fun RoadDetailScreen(vm: AppViewModel, nav: NavHostController, id: String) {
     val bike by vm.bike.status.collectAsState()
     val downloads by store.downloads.collectAsState()
     val rev by store.revision.collectAsState()
+    val card by store.card.collectAsState()
     var attempt by remember { mutableIntStateOf(0) }
     var problem by remember { mutableStateOf<String?>(null) }
     val track by produceState<Track?>(null, id, attempt) {
@@ -223,9 +224,21 @@ fun RoadDetailScreen(vm: AppViewModel, nav: NavHostController, id: String) {
                 }
                 val stored = remember(rev, r.id, downloads[r.id] == null) { store.storedBytes(r) }
                 if (stored > 0) Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("Using ${gb(stored)} · ${gb(store.freeBytes)} free", color = C.muted, modifier = Modifier.weight(1f))
+                    val at = remember(rev, r.id) { store.place(r) }
+                    Text("${gb(stored)} on the ${at.name} · ${gb(at.free)} free", color = C.muted, modifier = Modifier.weight(1f))
                     TextButton(onClick = { confirmDelete = true }) { Icon(Icons.Filled.Delete, null, tint = C.heart); Text(" Delete video", color = C.heart) }
+                } else if (downloads[r.id] == null) card?.let { c ->
+                    val onCard = remember(rev) { store.preferCard }
+                    Panel(Modifier.fillMaxWidth()) {
+                        Label("Save the video on")
+                        Spacer(Modifier.height(8.dp))
+                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            FilterChip(onCard, { store.preferCard = true }, { Text("SD card · ${gb(c.free)} free") })
+                            FilterChip(!onCard, { store.preferCard = false }, { Text("Tablet · ${gb(store.tabletFree)} free") })
+                        }
+                    }
                 }
+                if (remember(rev, r.id) { store.cardMissing(r) }) Text("This route's video is on an SD card that isn't in the tablet. Put the card back, or download the video again.", color = C.power)
             }
             Spacer(Modifier.height(12.dp))
             if (t != null) {
@@ -269,7 +282,7 @@ fun RoadDetailScreen(vm: AppViewModel, nav: NavHostController, id: String) {
                     }
                     else -> Column {
                         if (d is Download.Failed) Text(d.message, color = C.power, modifier = Modifier.padding(bottom = 8.dp))
-                        Big("Download ${gb(store.estimate(r, section, t))}", Icons.Filled.Download) { store.download(r, section) }
+                        Big("Download ${gb(store.estimate(r, section, t))}" + if (card != null) " to the ${remember(rev, r.id) { store.place(r).name }}" else "", Icons.Filled.Download) { store.download(r, section) }
                     }
                 }
             }

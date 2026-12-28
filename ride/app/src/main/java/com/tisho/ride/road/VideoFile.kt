@@ -5,6 +5,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
+import java.io.Closeable
 import java.io.File
 import java.io.IOException
 import java.io.RandomAccessFile
@@ -15,24 +16,82 @@ import java.util.zip.Inflater
 data class Have(val total: Long = 0, /** Merged [from, to) byte pairs already on disk. */ val bytes: List<List<Long>> = emptyList(), /** Ridable [from, to] pairs in metres. */ val metres: List<List<Double>> = emptyList())
 
 /**
- * A route video that may be only partly present. The file has its full length from the start, with holes that take
- * no space, so the player can open it normally and every section lands in its final position.
+ * A route video that may be only partly present. On the tablet it is one file of full length from the start, with
+ * holes that take no space. Memory cards usually can't have holes, or files over 4 GB, so there the same bytes are
+ * spread over pieces of [piece] bytes and only the pieces with something in them exist.
  */
-class VideoFile(val file: File) {
+class VideoFile(val file: File, private val piece: Long = Long.MAX_VALUE) {
+    private val single = piece == Long.MAX_VALUE
+    val onCard get() = !single
+    private val pieces = File(file.path + ".pieces")
     private val sidecar = File(file.path + ".json")
     val packed = File(file.path + ".zpart")
     private val json = Json { ignoreUnknownKeys = true }
 
-    fun have(): Have = runCatching { json.decodeFromString(Have.serializer(), sidecar.readText()) }.getOrDefault(Have())
+    private fun part(i: Long) = if (single) file else File(pieces, "%04d".format(i))
+    val exists: Boolean get() = if (single) file.exists() else pieces.exists()
+
+    /** Nothing, if the notes are there but the video itself isn't. */
+    fun have(): Have = if (!exists) Have() else runCatching { json.decodeFromString(Have.serializer(), sidecar.readText()) }.getOrDefault(Have())
     fun save(h: Have) {
         val t = File(sidecar.path + ".tmp")
         t.writeText(json.encodeToString(Have.serializer(), h))
         if (!t.renameTo(sidecar)) throw IOException("Couldn't save download progress")
     }
 
-    fun has(from: Double, to: Double) = file.exists() && have().metres.any { it[0] <= from + 1 && it[1] >= to - 1 }
+    fun has(from: Double, to: Double) = exists && have().metres.any { it[0] <= from + 1 && it[1] >= to - 1 }
     fun storedBytes() = have().bytes.sumOf { it[1] - it[0] } + packed.length()
-    fun delete() { file.delete(); sidecar.delete(); packed.delete(); File(file.path + ".tmp").delete() }
+    fun delete() { sidecar.delete(); file.delete(); pieces.deleteRecursively(); packed.delete(); File(file.path + ".tmp").delete() }
+
+    inner class Writer(total: Long) : Closeable {
+        private var at = -1L
+        private var f: RandomAccessFile? = null
+
+        init { if (single) open(0).let { if (it.length() != total) it.setLength(total) } else if (!pieces.isDirectory && !pieces.mkdirs()) throw IOException("Couldn't write to the memory card") }
+
+        private fun open(i: Long): RandomAccessFile {
+            f?.let { if (i == at) return it }
+            close()
+            return RandomAccessFile(part(i), "rw").also { f = it; at = i }
+        }
+
+        fun write(pos: Long, b: ByteArray, n: Int) {
+            var done = 0
+            while (done < n) {
+                val p = pos + done
+                val inside = p % piece
+                val m = minOf((n - done).toLong(), piece - inside).toInt()
+                open(p / piece).run { seek(inside); write(b, done, m) }
+                done += m
+            }
+        }
+
+        fun sync() { f?.fd?.sync() }
+        override fun close() { f?.run { fd.sync(); close() }; f = null; at = -1 }
+    }
+
+    /** Reads the video as if it were one complete file; parts that were never downloaded read as zeros. */
+    inner class Reader : Closeable {
+        private val have = have()
+        val length = have.total
+        private var at = -1L
+        private var f: RandomAccessFile? = null
+
+        /** Up to [n] bytes from [pos]; -1 at the end. */
+        fun read(pos: Long, b: ByteArray, offset: Int, n: Int): Int {
+            if (pos >= length) return -1
+            val inside = pos % piece
+            val m = minOf(n.toLong(), piece - inside, length - pos).toInt()
+            if (pos / piece != at) { close(); at = pos / piece; f = part(at).takeIf { it.exists() }?.let { RandomAccessFile(it, "r") } }
+            val got = f?.run { seek(inside); read(b, offset, m) } ?: 0
+            if (got > 0) return got
+            if (have.bytes.any { pos >= it[0] && pos < it[1] }) throw IOException("Part of the video is missing")
+            b.fill(0, offset, offset + m)
+            return m
+        }
+
+        override fun close() { f?.close(); f = null; at = -1 }
+    }
 
     companion object {
         fun add(list: List<List<Long>>, from: Long, to: Long): List<List<Long>> {
@@ -60,7 +119,7 @@ class VideoFile(val file: File) {
 }
 
 /** Downloads one section of a route's video, resuming and retrying as needed. */
-class VideoFetcher(private val route: RoadRoute, private val out: VideoFile, private val report: (Download) -> Unit) {
+class VideoFetcher(private val route: RoadRoute, private val out: VideoFile, private val reserve: Long = RESERVE, private val report: (Download) -> Unit) {
     private val url = route.source.video
 
     suspend fun fetch(track: Track, s: Section, free: Long) {
@@ -88,8 +147,7 @@ class VideoFetcher(private val route: RoadRoute, private val out: VideoFile, pri
         val already = parts.sumOf { it.last - it.first + 1 } - need
         requireSpace(need, free)
 
-        RandomAccessFile(out.file, "rw").use { f ->
-            if (f.length() != total) f.setLength(total)
+        out.Writer(total).use { f ->
             if (out.have().total == 0L) out.save(Have(total))
             val meter = Meter(need + already, already)
             for (r in wanted) {
@@ -101,10 +159,10 @@ class VideoFetcher(private val route: RoadRoute, private val out: VideoFile, pri
                         // Whatever arrived before a dropped connection is simply overwritten by the retry.
                         meter.rewind()
                         val job = currentCoroutineContext()
-                        Http.range(url, base + at, base + end) { i -> f.seek(at); copy(i, end - at, job) { b, n -> f.write(b, 0, n); meter.add(n) } }
+                        Http.range(url, base + at, base + end) { i -> var w = at; copy(i, end - at, job) { b, n -> f.write(w, b, n); w += n; meter.add(n) } }
                     }
                     meter.commit()
-                    f.fd.sync()
+                    f.sync()
                     out.have().let { h -> out.save(h.copy(bytes = VideoFile.add(h.bytes, at, end))) }
                     p = end
                 }
@@ -125,32 +183,32 @@ class VideoFetcher(private val route: RoadRoute, private val out: VideoFile, pri
             meter.at(at)
             java.io.FileOutputStream(z, true).use { f -> Http.range(url, start + at, start + end) { i -> copy(i, end - at, job) { b, n -> f.write(b, 0, n); meter.add(n) } } }
         }
-        val tmp = File(out.file.path + ".tmp")
         val crc = CRC32()
         val inflater = Inflater(true)
         try {
             var done = 0L; var last = 0L
             val inBuf = ByteArray(1 shl 18); val outBuf = ByteArray(1 shl 18)
             z.inputStream().use { i ->
-                tmp.outputStream().use { o ->
+                out.Writer(e.size).use { o ->
                     while (!inflater.finished()) {
                         currentCoroutineContext().ensureActive()
                         if (inflater.needsInput()) { val n = i.read(inBuf); if (n < 0) break; inflater.setInput(inBuf, 0, n) }
                         val n = try { inflater.inflate(outBuf) } catch (x: java.util.zip.DataFormatException) { z.delete(); throw IOException("The download was damaged. Please try again.") }
-                        crc.update(outBuf, 0, n); o.write(outBuf, 0, n); done += n
+                        if (done + n > e.size) { z.delete(); throw IOException("The download was damaged. Please try again.") }
+                        crc.update(outBuf, 0, n); o.write(done, outBuf, n); done += n
                         if (done - last > 20_000_000) { last = done; report(Download.Active(done, e.size, 0, unpacking = true)) }
                     }
                 }
             }
             if (done != e.size || crc.value != e.crc) { z.delete(); throw IOException("The download was damaged. Please try again.") }
-        } catch (x: Exception) { tmp.delete(); throw x } finally { inflater.end() }
-        if (!tmp.renameTo(out.file)) throw IOException("Couldn't save the video")
+        } finally { inflater.end() }
+        // Only now does the video count as present; a half-unpacked one is simply written again.
         out.save(Have(e.size, listOf(listOf(0L, e.size)), listOf(listOf(0.0, track.length))))
         z.delete()
     }
 
     private fun requireSpace(need: Long, free: Long) {
-        if (need + RESERVE > free) throw IOException("Not enough space: needs ${gb(need)} and ${gb((free - RESERVE).coerceAtLeast(0))} is free. Delete another route first.")
+        if (need + reserve > free) throw IOException("Not enough space: needs ${gb(need)} and ${gb((free - reserve).coerceAtLeast(0))} is free. Delete another route first.")
     }
 
     private inline fun copy(i: java.io.InputStream, n: Long, job: kotlin.coroutines.CoroutineContext, write: (ByteArray, Int) -> Unit) {
@@ -197,6 +255,9 @@ class VideoFetcher(private val route: RoadRoute, private val out: VideoFile, pri
         const val CHUNK = 16L * 1024 * 1024
         const val TAIL_SEC = 45.0
         const val RESERVE = 700_000_000L
+        /** Nothing else needs room on a memory card. */
+        const val CARD_RESERVE = 50_000_000L
+        const val CARD_PIECE = 64L * 1024 * 1024
         fun gb(b: Long) = "%.1f GB".format(b / 1e9)
     }
 }

@@ -95,13 +95,19 @@ class BikeConnection(private val context: Context, private val power: PowerModel
 
     val resistance: Int get() = wantedInnate
 
-    @Synchronized fun connect() {
+    /** The plugged-in bike the USB question was already asked for, so "Cancel" isn't answered with the same question. */
+    private var askedFor: String? = null
+
+    /** [byRider]: tapped by the rider, as opposed to happening whenever the app comes to the front. */
+    @Synchronized fun connect(byRider: Boolean = false) {
         if (simulate || port != null) return
         val driver = UsbSerialProber.getDefaultProber().findAllDrivers(usb)
             .firstOrNull { it.device.vendorId == Protocol.FTDI_VENDOR }
         if (driver == null) { _status.value = BikeStatus.DISCONNECTED; return }
         if (!usb.hasPermission(driver.device)) {
             _status.value = BikeStatus.NEEDS_PERMISSION
+            if (askedFor == driver.device.deviceName && !byRider) return
+            askedFor = driver.device.deviceName
             val flags = if (Build.VERSION.SDK_INT >= 31) PendingIntent.FLAG_MUTABLE else 0
             val intent = Intent(permissionAction).setPackage(context.packageName)
             usb.requestPermission(driver.device, PendingIntent.getBroadcast(context, 0, intent, flags))

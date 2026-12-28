@@ -286,7 +286,7 @@ fun SettingsScreen(vm: AppViewModel, nav: NavHostController) {
                 Text("The motor moves at most every 2 s to protect it. Set back to 0 when done.", color = C.muted)
                 Spacer(Modifier.height(10.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    OutlinedButton(onClick = { vm.bike.disconnect(); vm.bike.connect() }) { Text("Reconnect bike") }
+                    OutlinedButton(onClick = { vm.bike.disconnect(); vm.bike.connect(byRider = true) }) { Text("Reconnect bike") }
                     OutlinedButton(onClick = { openOtherHome(ctx) }) { Text("Open Android home screen") }
                 }
                 Spacer(Modifier.height(6.dp))

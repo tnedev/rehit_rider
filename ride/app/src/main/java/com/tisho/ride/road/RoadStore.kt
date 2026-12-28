@@ -1,9 +1,12 @@
 package com.tisho.ride.road
 
+import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.os.Environment
 import android.util.Log
 import androidx.core.content.ContextCompat
 import kotlinx.coroutines.CoroutineScope
@@ -26,6 +29,13 @@ sealed interface Download {
     data class Failed(val message: String) : Download
 }
 
+/** Where videos can be kept: the tablet itself or a memory card. */
+class Place(val dir: File, val card: Boolean) {
+    val free: Long get() = dir.usableSpace
+    val name get() = if (card) "SD card" else "tablet"
+    fun video(r: RoadRoute) = File(dir, "${r.id}.mp4").let { if (card) VideoFile(it, VideoFetcher.CARD_PIECE) else VideoFile(it) }
+}
+
 /** Routes on this tablet: GPS tracks, pictures, downloaded video and best rides. */
 class RoadStore(private val context: Context) {
     private val dir = File(context.filesDir, "roads").apply { mkdirs() }
@@ -45,12 +55,54 @@ class RoadStore(private val context: Context) {
     private val tracks = HashMap<String, Track>()
     private val fetching = Mutex()
 
-    private fun files(r: RoadRoute) = VideoFile(File(dir, "${r.id}.mp4"))
-    fun video(r: RoadRoute): File = files(r).file
+    private val tablet = Place(dir, false)
+    private val _card = MutableStateFlow(findCard())
+    /** The memory card, while there is one in the tablet. */
+    val card: StateFlow<Place?> = _card.asStateFlow()
+    /** Where each running download is writing. */
+    private val writing = HashMap<String, Place>()
+
+    init {
+        val r = object : BroadcastReceiver() {
+            override fun onReceive(c: Context, i: Intent) {
+                _card.value = if (i.action == Intent.ACTION_MEDIA_EJECT) null else findCard()
+                // Let go of a card that is being taken out, or Android closes the app.
+                if (_card.value == null) synchronized(jobs) { writing.filterValues { it.card }.keys.forEach { jobs[it]?.cancel() } }
+                _revision.update { it + 1 }
+            }
+        }
+        context.registerReceiver(r, IntentFilter().apply {
+            for (a in listOf(Intent.ACTION_MEDIA_MOUNTED, Intent.ACTION_MEDIA_EJECT, Intent.ACTION_MEDIA_UNMOUNTED, Intent.ACTION_MEDIA_REMOVED, Intent.ACTION_MEDIA_BAD_REMOVAL)) addAction(a)
+            addDataScheme("file")
+        })
+    }
+
+    private fun findCard(): Place? = runCatching {
+        context.getExternalFilesDirs("roads").drop(1).filterNotNull()
+            .firstOrNull { Environment.getExternalStorageState(it) == Environment.MEDIA_MOUNTED && Environment.isExternalStorageRemovable(it) }?.let { Place(it, true) }
+    }.getOrNull()
+
+    /** New videos go to the memory card when there is one, unless the rider chose the tablet. */
+    var preferCard: Boolean
+        get() = prefs.getBoolean("card", true)
+        set(v) { prefs.edit().putBoolean("card", v).apply(); _revision.update { it + 1 } }
+
+    /** Where this route's video is, or would be saved. */
+    fun place(r: RoadRoute): Place {
+        val c = _card.value ?: return tablet
+        val all = if (preferCard) listOf(c, tablet) else listOf(tablet, c)
+        return all.firstOrNull { p -> p.video(r).let { it.exists && it.have().metres.isNotEmpty() } } ?: all.firstOrNull { it.video(r).storedBytes() > 0 } ?: all[0]
+    }
+
+    /** The video was saved on a card that isn't in the tablet now. */
+    fun cardMissing(r: RoadRoute) = _card.value == null && prefs.getBoolean("oncard_${r.id}", false) && storedBytes(r) == 0L
+
+    private fun files(r: RoadRoute) = place(r).video(r)
+    fun video(r: RoadRoute): VideoFile = files(r)
     fun ready(r: RoadRoute, s: Section, track: Track) = files(r).has(s.from, s.end(track))
-    fun anyReady(r: RoadRoute) = files(r).let { it.file.exists() && it.have().metres.isNotEmpty() }
+    fun anyReady(r: RoadRoute) = files(r).let { it.exists && it.have().metres.isNotEmpty() }
     fun storedBytes(r: RoadRoute) = files(r).storedBytes()
-    val freeBytes: Long get() = dir.usableSpace
+    val tabletFree: Long get() = tablet.free
 
     /** The route's GPS track, fetched once and then kept. Throws when offline and not yet fetched. */
     suspend fun track(r: RoadRoute): Track = fetching.withLock {
@@ -96,7 +148,10 @@ class RoadStore(private val context: Context) {
                 try {
                     oneAtATime.withLock {
                         val track = track(r)
-                        VideoFetcher(r, files(r)) { set(r.id, it) }.fetch(track, s, freeBytes)
+                        val p = place(r)
+                        synchronized(jobs) { writing[r.id] = p }
+                        prefs.edit().putBoolean("oncard_${r.id}", p.card).apply()
+                        VideoFetcher(r, p.video(r), if (p.card) VideoFetcher.CARD_RESERVE else VideoFetcher.RESERVE) { set(r.id, it) }.fetch(track, s, p.free)
                     }
                     set(r.id, null)
                 } catch (e: kotlinx.coroutines.CancellationException) {
@@ -104,7 +159,7 @@ class RoadStore(private val context: Context) {
                 } catch (e: Exception) {
                     Log.w(TAG, "download ${r.id}", e)
                     set(r.id, Download.Failed(e.message ?: "Download failed"))
-                } finally { _revision.update { it + 1 } }
+                } finally { synchronized(jobs) { writing.remove(r.id) }; _revision.update { it + 1 } }
             }
         }
         ContextCompat.startForegroundService(context, Intent(context, DownloadService::class.java))
@@ -116,6 +171,7 @@ class RoadStore(private val context: Context) {
     fun delete(r: RoadRoute) = scope.launch {
         synchronized(jobs) { jobs[r.id] }?.let { it.cancel(); it.join() }
         files(r).delete()
+        prefs.edit().remove("oncard_${r.id}").apply()
         set(r.id, null)
         _revision.update { it + 1 }
     }

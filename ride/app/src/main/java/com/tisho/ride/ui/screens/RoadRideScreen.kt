@@ -68,16 +68,21 @@ import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.SeekParameters
 import androidx.media3.exoplayer.analytics.AnalyticsListener
+import androidx.media3.exoplayer.source.ProgressiveMediaSource
 import androidx.navigation.NavHostController
 import com.tisho.ride.road.CameraRider
+import com.tisho.ride.road.Place
 import com.tisho.ride.road.RoadPhase
 import com.tisho.ride.road.RoadSession
 import com.tisho.ride.road.RoadState
+import com.tisho.ride.road.VideoFile
+import com.tisho.ride.road.VideoFileSource
 import com.tisho.ride.road.VideoSync
 import com.tisho.ride.ui.AppViewModel
 import com.tisho.ride.ui.C
 import com.tisho.ride.ui.fmtTime
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.StateFlow
 import kotlin.math.abs
 
 private val glass = Color(0xB30E1116)
@@ -111,7 +116,7 @@ fun RoadRideScreen(vm: AppViewModel, nav: NavHostController) {
 
     Column(Modifier.fillMaxSize().background(Color.Black)) {
         Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f)) {
-            RoadVideo(session, vm.roads.video(session.route)) { videoProblem = it }
+            RoadVideo(session, remember { vm.roads.video(session.route) }, vm.roads.card) { videoProblem = it }
             Hud(vm, session, st, onPause = { session.togglePause() }, onStop = { confirmStop = true })
             if (videoProblem) Text("The video can't be played right now. Your ride carries on.", color = Color.White, modifier = Modifier.align(Alignment.Center).background(glass, RoundedCornerShape(12.dp)).padding(16.dp))
             if (st.phase == RoadPhase.COUNTDOWN) Text("${st.countdown}", fontSize = 220.sp, fontWeight = FontWeight.Bold, color = Color.White, modifier = Modifier.align(Alignment.Center))
@@ -203,7 +208,7 @@ private fun RoundButton(icon: ImageVector, label: String, color: Color, size: In
 /** Plays the route's video at whatever speed keeps the picture at the rider's place. */
 @OptIn(UnstableApi::class)
 @Composable
-private fun RoadVideo(session: RoadSession, file: java.io.File, onProblem: (Boolean) -> Unit) {
+private fun RoadVideo(session: RoadSession, video: VideoFile, card: StateFlow<Place?>, onProblem: (Boolean) -> Unit) {
     val ctx = LocalContext.current
     val player = remember {
         ExoPlayer.Builder(ctx)
@@ -213,7 +218,7 @@ private fun RoadVideo(session: RoadSession, file: java.io.File, onProblem: (Bool
             .build().apply {
                 // Road noise at changing speeds is unpleasant, and without sound the speed can change smoothly.
                 trackSelectionParameters = trackSelectionParameters.buildUpon().setTrackTypeDisabled(MediaC.TRACK_TYPE_AUDIO, true).build()
-                setMediaItem(MediaItem.fromUri(Uri.fromFile(file)), (session.track.timeAt(session.startAt) * 1000).toLong())
+                setMediaSource(ProgressiveMediaSource.Factory { VideoFileSource(video) }.createMediaSource(MediaItem.fromUri(Uri.fromFile(video.file))), (session.track.timeAt(session.startAt) * 1000).toLong())
                 playWhenReady = false
                 prepare()
             }
@@ -234,6 +239,13 @@ private fun RoadVideo(session: RoadSession, file: java.io.File, onProblem: (Bool
         player.addListener(l)
         player.addAnalyticsListener(a)
         onDispose { player.release() }
+    }
+    // When the memory card is taken out, let go of the video at once: Android closes apps that still use the card.
+    if (video.onCard) LaunchedEffect(player) {
+        var gone = false
+        card.collect { c ->
+            if (c == null) { gone = true; player.stop(); onProblem(true) } else if (gone) { gone = false; player.prepare(); onProblem(false) }
+        }
     }
     LaunchedEffect(player) {
         val sync = VideoSync()

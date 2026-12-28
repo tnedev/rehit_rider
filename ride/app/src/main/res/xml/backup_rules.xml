@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Route videos are far over the backup limit, which would stop riders and rides from being backed up. -->
+<data-extraction-rules>
+    <cloud-backup>
+        <exclude domain="file" path="roads/" />
+    </cloud-backup>
+    <device-transfer>
+        <exclude domain="file" path="roads/" />
+    </device-transfer>
+</data-extraction-rules>

@@ -51,6 +51,7 @@ bike gets heavier or lighter with the slope.
 | Col de Pennes | Drôme, French Alps | 46 km | 1,210 m | First climb (11 km), second climb (14 km) |
 
 - **Downloaded when you want them.** Videos aren't part of the app. Pick a part of a route and only that part is fetched (about 1–11 GB) from the filmer's own site. Downloads carry on where they stopped, and you can delete them any time.
+- **On the tablet or an SD card.** With a card in the tablet, new videos go there unless you choose otherwise. Any card format Android accepts works. Taking the card out mid-ride only stops the picture; the ride carries on.
 - **Virtual gears**, automatic or with the − / + buttons, so steep climbs stay rideable.
 - **Hill feel:** choose how much of each slope you feel in the pedals (30–100%).
 - **Someone to race:** the rider who filmed the route, your own best time, or another rider on the same bike.

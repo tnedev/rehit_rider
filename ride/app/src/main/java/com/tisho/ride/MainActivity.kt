@@ -172,7 +172,7 @@ private fun TopStatus(vm: AppViewModel, nav: NavHostController) {
             BikeStatus.ERROR -> "Bike error — replug" to C.heart
             BikeStatus.DISCONNECTED -> "Bike not found" to C.muted
         }
-        Chip(bikeText, bikeColor, Icons.Filled.Usb) { vm.bike.connect() }
+        Chip(bikeText, bikeColor, Icons.Filled.Usb) { vm.bike.connect(byRider = true) }
         Spacer(Modifier.width(10.dp))
         when (hr) {
             HrStatus.CONNECTED -> Chip(if (bpm > 0) "$bpm bpm" else "HR strap", C.heart, Icons.Filled.Favorite) { nav.navigate("settings") }

@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Route videos are far over the backup limit, which would stop riders and rides from being backed up. -->
+<full-backup-content>
+    <exclude domain="file" path="roads/" />
+</full-backup-content>
